@@ -61,8 +61,6 @@ export type View = {
   appVersion: string;
 };
 
-export type Update = { version: string; notes: string; url: string; size: number; digest: string };
-
 export type Gpu = { name: string; vramMb: number; vendor: string };
 
 export type Report = {
@@ -101,8 +99,6 @@ export const api = {
   stop: () => invoke<void>("stop"),
   preloadAgain: () => invoke<View>("preload_again"),
   openFolder: (which: string) => invoke<void>("open_folder", { which }),
-  checkUpdate: () => invoke<Update | null>("check_update"),
-  installUpdate: () => invoke<void>("install_update"),
 };
 
 export const onProgress = (f: (p: Progress) => void) => listen<Progress>("progress", (e) => f(e.payload));

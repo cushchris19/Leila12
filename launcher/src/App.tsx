@@ -9,7 +9,6 @@ import { Dialog } from "./components/Dialog";
 import { Prerequisites } from "./components/Prerequisites";
 import { Screen, SideRail } from "./components/SideRail";
 import { TitleBar } from "./components/TitleBar";
-import { UpdateBar } from "./components/UpdateBar";
 import { api, onProgress, onStatus, Options, Progress, Report, Status, View } from "./lib/api";
 import { Library } from "./screens/Library";
 import { Play } from "./screens/Play";
@@ -121,7 +120,6 @@ export default function App() {
         <div className="relative z-10 flex min-h-0 flex-1">
           <SideRail screen={screen} navigate={setScreen} version={view?.appVersion} />
           <main className="relative flex-1 overflow-hidden">
-            <UpdateBar progress={progress} busy={status.state === "running" || status.state === "preparing"} />
             <AnimatePresence mode="wait">
               <motion.div key={screen} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25, ease: "easeInOut" }} className="screen-stage">
                 {view &&

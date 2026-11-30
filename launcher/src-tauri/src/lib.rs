@@ -5,7 +5,6 @@ mod game_settings;
 mod launch;
 mod prereqs;
 mod system;
-mod update;
 
 use config::{Config, Graphics, Options, GAME_EXE};
 use launch::Shared;
@@ -36,7 +35,7 @@ fn view(shared: &Shared) -> View {
         dlss_ready: download::streamline_ready(&launch::streamline_dir(&config)),
         busy: *shared.busy.lock().unwrap(),
         settings_found: !game_settings::files(&config.data_dir()).is_empty(),
-        app_version: update::current(),
+        app_version: env!("CARGO_PKG_VERSION"),
         config,
     }
 }
@@ -145,35 +144,6 @@ fn preload_again(shared: State<Arc<Shared>>) -> Result<View, String> {
 }
 
 #[tauri::command]
-async fn check_update() -> Option<update::Update> {
-    tauri::async_runtime::spawn_blocking(update::check).await.ok().flatten()
-}
-
-#[tauri::command]
-async fn install_update(app: AppHandle, shared: State<'_, Arc<Shared>>) -> Result<(), String> {
-    {
-        // Taken for the whole update: no game start and no second update while the exe is swapped.
-        let mut busy = shared.busy.lock().unwrap();
-        if *busy {
-            return Err("Close the game, or wait for what is running, before updating.".into());
-        }
-        *busy = true;
-    }
-    let handle = app.clone();
-    let done = tauri::async_runtime::spawn_blocking(move || update::install(&handle)).await.map_err(|e| e.to_string());
-    let exe = match done.and_then(|r| r) {
-        Ok(exe) => exe,
-        Err(e) => {
-            *shared.busy.lock().unwrap() = false;
-            return Err(e);
-        }
-    };
-    std::process::Command::new(&exe).spawn().map_err(|e| e.to_string())?;
-    app.exit(0);
-    Ok(())
-}
-
-#[tauri::command]
 fn open_folder(which: String) -> Result<(), String> {
     let cfg = Config::load();
     let path = match which.as_str() {
@@ -192,7 +162,6 @@ pub fn run() {
         .setup(|app| {
             app.manage(Arc::new(Shared::default()));
             std::thread::spawn(|| {
-                update::clean_up();
                 specs();
             });
             Ok(())
@@ -210,9 +179,7 @@ pub fn run() {
             launch,
             stop,
             preload_again,
-            open_folder,
-            check_update,
-            install_update
+            open_folder
         ])
         .run(tauri::generate_context!())
         .expect("error while running Leila");

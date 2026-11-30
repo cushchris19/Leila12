@@ -43,7 +43,7 @@ Leila does not include the game or any of its files. You need your own copy.
 - On Windows 10, Microsoft's Direct3D 12 runtime (Agility SDK) is fetched once, since Windows 10's own runtime refuses the game's translated shaders.
 - A prerequisites check (Visual C++ runtime, drivers, memory, page file, free space, DLSS files) with one-click fixes where possible.
 - A frame rate estimate from your own past runs, read from the engine's logs.
-- Updates itself from this repository's GitHub releases, checking each download's size and SHA-256.
+- No automatic updates: this fork has the updater removed. Get new versions by pulling the source and building it yourself.
 
 **In the game**
 
@@ -113,7 +113,7 @@ Launcher settings are in `%APPDATA%\Leila\config.json`. Logs are in the install 
 .\scripts\release.ps1 -Version 1.0.1 -Notes "What changed"
 ```
 
-It sets the version, builds the engine and the launcher, commits, tags, pushes and creates a GitHub release with `leila.exe`, then checks that the size and SHA-256 GitHub reports match the built exe. Launchers on an older version offer the update the next time they open.
+It sets the version, builds the engine and the launcher, commits, tags, pushes and creates a GitHub release with `leila.exe`, then checks that the size and SHA-256 GitHub reports match the built exe.
 
 ## What Leila changes in the engine
 
