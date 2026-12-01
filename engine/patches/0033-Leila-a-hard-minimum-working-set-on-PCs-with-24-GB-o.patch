@@ -1,40 +1,47 @@
-From 02f8f1de85df4937c52c35968f3d2b36b7c69956 Mon Sep 17 00:00:00 2001
+From 63600ec030c7955b305ff79eaab45e80ebd9c4b0 Mon Sep 17 00:00:00 2001
 From: leila <leila@localhost>
 Date: Mon, 30 Nov 2026 18:35:03 -0600
 Subject: [PATCH] Leila: a hard minimum working set on PCs with 24 GB or less
  (VICTORY_RESIDENT_MB)
 
 Windows trims a process's working set down to its minimum whenever memory
-runs short, and the default minimum is tiny. On a 16 GB PC the engine held
-22 GB of commit with a working set of 2.8 GB while Windows read 17,000
-pages a second back from the page file, and the thread that prepares
-submissions, the frame's limit at 80 ms, spent 42 ms in refreshes reading
-title memory it had to wait for. A hard minimum of 55 % of the PC's memory
-makes Windows page out other programs first. Trimming is left out while it
-is in place. VICTORY_RESIDENT_MB sets the size, 0 turns it off.
+runs short, and the default minimum is tiny. On a 16 GB PC (Ryzen 5 5600X,
+RTX 3060) the engine held 22 GB of commit with a working set of 2.8 GB
+while Windows read 17,700 pages a second back from the page file, and the
+thread that prepares submissions, the frame's limit, spent about 40 ms a
+frame in refreshes reading title memory it had to wait for.
+
+A hard minimum of 37.5 % of the PC's memory (6 GiB of 16) makes Windows
+page out other programs first. Same 10-minute cutscene: median 15.0 fps
+(13.3 before), worst tenth 10.3 fps (3.0 before), 5,900 pages a second
+read back. 55 % (8.8 GiB) ended in a device removal 80 s in. Trimming is
+left out while the minimum is in place. VICTORY_RESIDENT_MB sets the
+size, 0 turns it off.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
- crates/victory-gpu/src/residency.rs | 62 +++++++++++++++++++++++++++++
- 1 file changed, 62 insertions(+)
+ crates/victory-gpu/src/residency.rs | 67 +++++++++++++++++++++++++++++
+ 1 file changed, 67 insertions(+)
 
 diff --git a/crates/victory-gpu/src/residency.rs b/crates/victory-gpu/src/residency.rs
-index 258e1f69..c09bb0ea 100644
+index 258e1f69..ee9a6181 100644
 --- a/crates/victory-gpu/src/residency.rs
 +++ b/crates/victory-gpu/src/residency.rs
-@@ -250,6 +250,63 @@ fn next_pressure(was: bool, physical: u64, commit: u64) -> bool {
+@@ -250,6 +250,68 @@ fn next_pressure(was: bool, physical: u64, commit: u64) -> bool {
      }
  }
  
 +/// The hard minimum working set asked for ([`keep_resident`]), in MiB:
-+/// `VICTORY_RESIDENT_MB` (0: none), else 55 % of the PC's memory on a PC with
-+/// 24 GB or less, and none above that.
++/// `VICTORY_RESIDENT_MB` (0: none), else 37.5 % of the PC's memory (6 GiB of 16) on
++/// a PC with 24 GB or less, and none above that. 55 % (8.8 GB of 16) ended
++/// in a device removal (DXGI_ERROR_DEVICE_RESET) 80 s into the run: the
++/// driver and the system had too little left.
 +fn resident_mb() -> u64 {
 +    if let Some(mb) = std::env::var("VICTORY_RESIDENT_MB").ok().and_then(|v| v.trim().parse::<u64>().ok()) {
 +        return mb;
 +    }
 +    match memory_status() {
-+        Some(s) if s.ullTotalPhys <= 24 * GIB => (s.ullTotalPhys * 55 / 100) / MIB,
++        Some(s) if s.ullTotalPhys <= 24 * GIB => (s.ullTotalPhys * 3 / 8) / MIB,
 +        _ => 0,
 +    }
 +}
@@ -48,7 +55,10 @@ index 258e1f69..c09bb0ea 100644
 +/// second back from the page file, and the thread that prepares submissions
 +/// (80 ms a frame, the frame rate's limit) spent 42 ms of it in refreshes,
 +/// which read title memory: the pages it waited for were the title's own,
-+/// taken out by Windows a moment before. Windows trims a working set down to
++/// taken out by Windows a moment before. With a minimum of 6,000 MiB the same
++/// 10-minute cutscene ran at a 15.0 fps median (13.3 before) and its worst
++/// tenth at 10.3 fps (3.0 before), with 5,900 pages a second read back
++/// (17,700 before). Windows trims a working set down to
 +/// its minimum whenever memory runs short; the default minimum is a few
 +/// hundred KiB. If the minimum asked for cannot be had (the call fails when
 +/// the system cannot guarantee it), half of it is asked, down to 1 GiB.
@@ -86,7 +96,7 @@ index 258e1f69..c09bb0ea 100644
  /// Below this much of the PC's memory available, the process's working set is
  /// emptied ([`trim`]): `VICTORY_TRIM_BELOW_MB` (0: never), else 8 GiB.
  fn trim_below() -> u64 {
-@@ -361,6 +418,11 @@ fn working_set() -> u64 {
+@@ -361,6 +423,11 @@ fn working_set() -> u64 {
  fn trim() {
      use windows_sys::Win32::System::ProcessStatus::K32EmptyWorkingSet;
      use windows_sys::Win32::System::Threading::GetCurrentProcess;
