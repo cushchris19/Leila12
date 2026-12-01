@@ -1,0 +1,103 @@
+From 02f8f1de85df4937c52c35968f3d2b36b7c69956 Mon Sep 17 00:00:00 2001
+From: leila <leila@localhost>
+Date: Mon, 30 Nov 2026 18:35:03 -0600
+Subject: [PATCH] Leila: a hard minimum working set on PCs with 24 GB or less
+ (VICTORY_RESIDENT_MB)
+
+Windows trims a process's working set down to its minimum whenever memory
+runs short, and the default minimum is tiny. On a 16 GB PC the engine held
+22 GB of commit with a working set of 2.8 GB while Windows read 17,000
+pages a second back from the page file, and the thread that prepares
+submissions, the frame's limit at 80 ms, spent 42 ms in refreshes reading
+title memory it had to wait for. A hard minimum of 55 % of the PC's memory
+makes Windows page out other programs first. Trimming is left out while it
+is in place. VICTORY_RESIDENT_MB sets the size, 0 turns it off.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ crates/victory-gpu/src/residency.rs | 62 +++++++++++++++++++++++++++++
+ 1 file changed, 62 insertions(+)
+
+diff --git a/crates/victory-gpu/src/residency.rs b/crates/victory-gpu/src/residency.rs
+index 258e1f69..c09bb0ea 100644
+--- a/crates/victory-gpu/src/residency.rs
++++ b/crates/victory-gpu/src/residency.rs
+@@ -250,6 +250,63 @@ fn next_pressure(was: bool, physical: u64, commit: u64) -> bool {
+     }
+ }
+ 
++/// The hard minimum working set asked for ([`keep_resident`]), in MiB:
++/// `VICTORY_RESIDENT_MB` (0: none), else 55 % of the PC's memory on a PC with
++/// 24 GB or less, and none above that.
++fn resident_mb() -> u64 {
++    if let Some(mb) = std::env::var("VICTORY_RESIDENT_MB").ok().and_then(|v| v.trim().parse::<u64>().ok()) {
++        return mb;
++    }
++    match memory_status() {
++        Some(s) if s.ullTotalPhys <= 24 * GIB => (s.ullTotalPhys * 55 / 100) / MIB,
++        _ => 0,
++    }
++}
++
++/// Asks Windows to keep at least [`resident_mb`] of the process's pages in
++/// memory (a hard minimum working set), so that under pressure it pages out
++/// other programs rather than the title's. True if a minimum is in place.
++///
++/// On a 16 GB PC (Ryzen 5 5600X, RTX 3060) the process held 22 GB of commit
++/// with a working set of only 2.8 GB, Windows read about 17,000 pages a
++/// second back from the page file, and the thread that prepares submissions
++/// (80 ms a frame, the frame rate's limit) spent 42 ms of it in refreshes,
++/// which read title memory: the pages it waited for were the title's own,
++/// taken out by Windows a moment before. Windows trims a working set down to
++/// its minimum whenever memory runs short; the default minimum is a few
++/// hundred KiB. If the minimum asked for cannot be had (the call fails when
++/// the system cannot guarantee it), half of it is asked, down to 1 GiB.
++fn keep_resident() -> bool {
++    use windows_sys::Win32::System::Memory::SetProcessWorkingSetSizeEx;
++    use windows_sys::Win32::System::Threading::GetCurrentProcess;
++    // QUOTA_LIMITS_HARDWS_MIN_ENABLE | QUOTA_LIMITS_HARDWS_MAX_DISABLE.
++    const FLAGS: u32 = 0x1 | 0x8;
++    let mut mb = resident_mb();
++    if mb == 0 {
++        return false;
++    }
++    while mb >= 1024 {
++        let min = (mb * MIB) as usize;
++        // (The maximum must be above the minimum; with the second flag it
++        // is not enforced.)
++        let max = min + GIB as usize;
++        // SAFETY: our own process; the sizes are plain numbers.
++        let ok = unsafe { SetProcessWorkingSetSizeEx(GetCurrentProcess(), min, max, FLAGS) } != 0;
++        if ok {
++            tracing::info!(
++                resident_mib = mb,
++                "a hard minimum working set: Windows keeps this much of the title's memory in RAM before it pages it out \
++                 (VICTORY_RESIDENT_MB, 0: none; trimming is left out)"
++            );
++            return true;
++        }
++        let error = std::io::Error::last_os_error();
++        tracing::warn!(resident_mib = mb, %error, "a hard minimum working set was refused; asking half");
++        mb /= 2;
++    }
++    false
++}
++
+ /// Below this much of the PC's memory available, the process's working set is
+ /// emptied ([`trim`]): `VICTORY_TRIM_BELOW_MB` (0: never), else 8 GiB.
+ fn trim_below() -> u64 {
+@@ -361,6 +418,11 @@ fn working_set() -> u64 {
+ fn trim() {
+     use windows_sys::Win32::System::ProcessStatus::K32EmptyWorkingSet;
+     use windows_sys::Win32::System::Threading::GetCurrentProcess;
++    // A hard minimum working set and trimming pull the opposite ways: with
++    // the one, the other is left out.
++    if keep_resident() {
++        return;
++    }
+     let below = trim_below();
+     if below == 0 {
+         return;
+-- 
+2.46.2.windows.1
+
