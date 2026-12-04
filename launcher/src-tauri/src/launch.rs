@@ -61,6 +61,12 @@ const BASE: &[(&str, &str)] = &[
     // upload memory").
     ("VICTORY_FILL_TITLE", "1"),
     ("VICTORY_PLACED_TITLE", "1"),
+    // The engine's working-set trim off: it empties the process's working set whenever less than 8 GB
+    // of the PC's memory is free, which with the game running is nearly always, and each trim stalls
+    // the game while its pages come back. On a Ryzen 5 5600X / RTX 3060 with 32 GB, a 10-minute
+    // cutscene: 12 trims, median 14.8 fps, worst tenth 7.8; with it off, median 16.0, worst tenth 9.7.
+    // With 16 GB it made no difference (13.0 vs 13.3 fps).
+    ("VICTORY_TRIM_BELOW_MB", "0"),
 ];
 
 #[derive(Clone, Serialize)]
